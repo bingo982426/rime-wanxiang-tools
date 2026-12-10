@@ -3,7 +3,7 @@
 本仓库是 [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) 的**最小化配套仓库**，只保留 macOS Intel (x86_64) 的自动构建工作流。
 
 - **不包含**上游词库、源码、脚本（构建时由 CI 直接检出上游 tag `tool`）
-- 仅两个文件：本说明 + `.github/workflows/macos-intel.yml`
+- 仅保留最小文件：本说明、`.github/workflows/macos-intel.yml`、`.gitignore`
 
 ## 产物
 
