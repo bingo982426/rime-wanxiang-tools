@@ -10,6 +10,9 @@ on:
     - cron: '0 1 * * *'
     - cron: '0 10 * * *'
   workflow_dispatch:
+  # 由 watch-upstream.yml 在上游发布后触发，比定时检查更快
+  repository_dispatch:
+    types: [upstream-release]
 
 permissions:
   contents: write

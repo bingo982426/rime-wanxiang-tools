@@ -1,0 +1,75 @@
+name: Watch upstream release
+
+# 上游 tag tool 移动后尽快触发 Intel 构建。
+# GitHub 的 workflow_run 不能跨仓库，所以这里轮询上游 tag：
+# 发现新提交后通过 repository_dispatch 触发 macos-intel.yml。
+
+on:
+  schedule:
+    # 每 5 分钟检查一次（GitHub 最小间隔，实际可能延迟）
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: watch-upstream
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Read upstream tag commit
+        id: upstream
+        run: |
+          raw=$(git ls-remote https://github.com/amzxyz/rime-wanxiang-data.git 'refs/tags/tool*')
+          sha=$(printf '%s\n' "$raw" | awk '/\^\{\}$/ {print $1; exit}')
+          if [ -z "$sha" ]; then
+            sha=$(printf '%s\n' "$raw" | awk 'NR==1 {print $1}')
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "upstream tool -> $sha"
+
+      - name: Read last built commit
+        id: built
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=""
+          if gh release view tool -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            tmp=$(mktemp -d)
+            if gh release download tool -R "$GITHUB_REPOSITORY" \
+                 --pattern build-info.json --dir "$tmp" >/dev/null 2>&1; then
+              sha=$(sed -n 's/.*"upstream_commit": "\([0-9a-f]*\)".*/\1/p' \
+                      "$tmp/build-info.json" | head -1)
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "last built -> ${sha:-none}"
+
+      - name: Check running builds
+        id: running
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh run list -R "$GITHUB_REPOSITORY" --workflow macos-intel.yml \
+            --limit 20 --json status \
+            --jq '[.[] | select(.status == "in_progress" or .status == "queued")] | length')
+          echo "running=$count" >> "$GITHUB_OUTPUT"
+          echo "running builds: $count"
+
+      - name: Trigger Intel build
+        if: >-
+          steps.upstream.outputs.sha != '' &&
+          steps.upstream.outputs.sha != steps.built.outputs.sha &&
+          steps.running.outputs.running == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/dispatches" \
+            -f event_type=upstream-release
+          echo "dispatched for ${{ steps.upstream.outputs.sha }}"
