@@ -1,0 +1,125 @@
+name: Build macOS Intel
+
+# 方案 B：不同步上游代码，直接检出上游 tag `tool` 的源码，
+# 在本仓库构建 Intel (x86_64) 包并上传到 tool Release。
+# 上游 tag 指向的提交没有变化时自动跳过，避免每天重复发布。
+
+on:
+  schedule:
+    # 每天 UTC 19:00（北京时间 03:00）检查一次
+    - cron: '0 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: macos-intel
+  cancel-in-progress: false
+
+jobs:
+  build-intel:
+    # macOS 15 Intel runner；公开仓库可直接使用
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout upstream tag tool
+        uses: actions/checkout@v7
+        with:
+          repository: amzxyz/rime-wanxiang-data
+          ref: tool
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Record upstream revision
+        id: upstream
+        run: |
+          sha=$(git rev-parse HEAD)
+          version=$(sed -n 's/^TOOL_VERSION = "\(.*\)"/\1/p' apps/desktop/wanxiang-tools.py | head -1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tool_version=${version:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "upstream commit: $sha, tool version: ${version:-unknown}"
+
+      - name: Check whether this revision was already built
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: |
+          skip=false
+          if gh release view tool -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            meta_dir=$(mktemp -d)
+            if gh release download tool -R "$GITHUB_REPOSITORY" \
+                 --pattern build-info.json --dir "$meta_dir" >/dev/null 2>&1; then
+              if grep -q "\"upstream_commit\": \"$UPSTREAM_SHA\"" "$meta_dir/build-info.json"; then
+                if gh release view tool -R "$GITHUB_REPOSITORY" \
+                     --json assets --jq '.assets[].name' \
+                     | grep -qx 'wanxiang-tools-macos-x86_64.zip'; then
+                  skip=true
+                fi
+              fi
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip"
+
+      - name: Build x86_64 binary
+        if: steps.check.outputs.skip != 'true'
+        run: |
+          python -m venv venv
+          source venv/bin/activate
+          pip install --upgrade pip
+          pip install PySide6 requests pyinstaller pillow ruamel.yaml
+
+          pyinstaller -F -w --clean \
+            --name wanxiang-tools \
+            --paths apps/desktop \
+            --collect-submodules advanced_settings \
+            --add-data "pypinyin:pypinyin" \
+            --hidden-import requests \
+            --collect-all ruamel.yaml \
+            --exclude-module tkinter \
+            --exclude-module numpy \
+            --exclude-module matplotlib \
+            --exclude-module PySide6.QtQml \
+            --exclude-module PySide6.QtQuick \
+            --exclude-module PySide6.QtWebEngine \
+            -i apps/desktop/assets/icon.ico \
+            apps/desktop/wanxiang-tools.py
+
+          file dist/wanxiang-tools
+          lipo -info dist/wanxiang-tools
+          lipo -info dist/wanxiang-tools | grep -q 'x86_64'
+
+      - name: Pack artifact
+        if: steps.check.outputs.skip != 'true'
+        env:
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+          TOOL_VERSION: ${{ steps.upstream.outputs.tool_version }}
+        run: |
+          cd dist
+          zip -r wanxiang-tools-macos-x86_64.zip wanxiang-tools
+          cat > build-info.json <<EOF
+          {
+            "upstream_commit": "$UPSTREAM_SHA",
+            "tool_version": "$TOOL_VERSION",
+            "arch": "x86_64",
+            "built_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+
+      - name: Upload to release
+        if: steps.check.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOL_VERSION: ${{ steps.upstream.outputs.tool_version }}
+        run: |
+          cd dist
+          if ! gh release view tool -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create tool -R "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "万象词库工具 (Intel macOS 自动构建)" \
+              --notes "上游 tag tool 的 Intel (x86_64) 构建产物。工具版本：${TOOL_VERSION}。"
+          fi
+          gh release upload tool -R "$GITHUB_REPOSITORY" \
+            wanxiang-tools-macos-x86_64.zip build-info.json --clobber
