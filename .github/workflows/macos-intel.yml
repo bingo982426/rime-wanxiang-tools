@@ -6,8 +6,9 @@ name: Build macOS Intel
 
 on:
   schedule:
-    # 每天 UTC 19:00（北京时间 03:00）检查一次
-    - cron: '0 19 * * *'
+    # 北京时间 09:00（UTC 01:00）和 18:00（UTC 10:00）各检查一次
+    - cron: '0 1 * * *'
+    - cron: '0 10 * * *'
   workflow_dispatch:
 
 permissions:

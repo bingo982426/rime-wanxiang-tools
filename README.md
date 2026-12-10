@@ -17,7 +17,7 @@ Apple Silicon (arm64)、Android、Linux 产物由上游仓库发布。
 
 `.github/workflows/macos-intel.yml`：
 
-- 每天北京时间 03:00 检查上游 tag `tool`
+- 每天北京时间 09:00、18:00 各检查一次上游 tag `tool`
 - 上游提交未变化时自动跳过，避免重复发布
 - 变化时在 `macos-15-intel` 上原生构建，`lipo` 校验 `x86_64` 后上传 Release
 - 也可在 Actions 页面手动 `Run workflow`
