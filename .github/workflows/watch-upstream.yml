@@ -6,8 +6,8 @@ name: Watch upstream release
 
 on:
   schedule:
-    # 每 5 分钟检查一次（GitHub 最小间隔，实际可能延迟）
-    - cron: '*/5 * * * *'
+    # 每 30 分钟（整点、半点）检查一次，实际可能延迟
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 permissions:

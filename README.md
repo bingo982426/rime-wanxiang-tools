@@ -26,12 +26,12 @@ Apple Silicon (arm64)、Android、Linux 产物由上游仓库发布。
 
 ### 上游发布后立即触发
 
-`.github/workflows/watch-upstream.yml` 每 5 分钟检查上游 tag `tool`：
+`.github/workflows/watch-upstream.yml` 每 30 分钟检查上游 tag `tool`：
 
 1. 比较上游最新提交与 Release 中 `build-info.json` 记录的提交
 2. 发现新提交且没有正在运行的构建时，通过 `repository_dispatch` 触发 `macos-intel.yml`
 
-GitHub 的 `workflow_run` 只能监听**本仓库**的工作流，无法跨仓库监听上游发布，所以这里采用「轮询上游 tag + `repository_dispatch`」的方式，通常在上游发布后几分钟内完成构建。
+GitHub 的 `workflow_run` 只能监听**本仓库**的工作流，无法跨仓库监听上游发布，所以这里采用「轮询上游 tag + `repository_dispatch`」的方式，通常在上游发布后半小时内完成构建。
 
 ## 使用
 
